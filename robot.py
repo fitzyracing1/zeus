@@ -14,7 +14,10 @@ from __future__ import annotations
 import argparse
 import math
 import os
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import sys
 import time
 from dataclasses import dataclass
@@ -50,10 +53,38 @@ PRESETS: dict[str, PresetSpec] = {
 
 def get_peak_rss_mb() -> float:
     """Return peak resident set size of the current process in MiB."""
-    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if sys.platform == "darwin":
-        return usage / (1024.0 * 1024.0)
-    return usage / 1024.0
+    if resource is not None:
+        usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        if sys.platform == "darwin":
+            return usage / (1024.0 * 1024.0)
+        return usage / 1024.0
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            pmc = PROCESS_MEMORY_COUNTERS()
+            pmc.cb = ctypes.sizeof(pmc)
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
+                return pmc.PeakWorkingSetSize / (1024.0 * 1024.0)
+        except Exception:
+            pass
+    return 0.0
 
 
 def resolve_device(requested: str) -> str:
@@ -105,7 +136,7 @@ def _quat_mul_out(a: Any, b: Any, out: Any, normalize: bool = True) -> None:
 
 def quat_mul(a: Any, b: Any, normalize: bool = True) -> Any:
     if _is_torch(a):
-        out = torch.empty_like(a)
+        out = torch.empty(torch.broadcast_shapes(a.shape, b.shape), dtype=a.dtype, device=a.device)
     else:
         out = np.empty(np.broadcast_shapes(a.shape, b.shape), dtype=a.dtype)
     _quat_mul_out(a, b, out, normalize=normalize)
@@ -117,8 +148,9 @@ def quat_rotate(q: Any, v: Any) -> Any:
     qw = q[..., 0:1]
     qv = q[..., 1:4]
     if _is_torch(q):
-        t = 2.0 * torch.linalg.cross(qv, v, dim=-1)
-        return v + qw * t + torch.linalg.cross(qv, t, dim=-1)
+        qv_b, v_b = torch.broadcast_tensors(qv, v)
+        t = 2.0 * torch.linalg.cross(qv_b, v_b, dim=-1)
+        return v_b + qw * t + torch.linalg.cross(qv_b, t, dim=-1)
     # Direct component math avoids allocating extra intermediate arrays in NumPy
     qx, qy, qz = q[..., 1], q[..., 2], q[..., 3]
     qw0 = q[..., 0]
@@ -140,8 +172,9 @@ def _quat_rotate_add_out(q: Any, v: Any, add: Any, out: Any) -> None:
     if _is_torch(q):
         qw = q[..., 0:1]
         qv = q[..., 1:4]
-        t = 2.0 * torch.linalg.cross(qv, v, dim=-1)
-        out.copy_(add + v + qw * t + torch.linalg.cross(qv, t, dim=-1))
+        qv_b, v_b = torch.broadcast_tensors(qv, v)
+        t = 2.0 * torch.linalg.cross(qv_b, v_b, dim=-1)
+        out.copy_(add + v_b + qw * t + torch.linalg.cross(qv_b, t, dim=-1))
         return
 
     qw0, qx, qy, qz = q[..., 0], q[..., 1], q[..., 2], q[..., 3]

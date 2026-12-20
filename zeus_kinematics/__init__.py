@@ -16,7 +16,7 @@ from .urdf import (
     solve_pose_ik,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 __all__ = [
     "Chain", "Tree", "FKResult", "IKResult",
     "forward_kinematics", "solve_ik", "gravity_torques",

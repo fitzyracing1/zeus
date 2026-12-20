@@ -47,6 +47,20 @@ All 5 mathematical checks passed on `small` (1-DOF & 3-DOF), `medium`, `1m` (`tr
 5. **Static gravity torque vs. naive O(D²) reference** (`< 1e-4` rel. error):
    - `small` (1-DOF): `2.064e-07` | `small` (3-DOF): `4.139e-07` | `medium`: `1.688e-07`
 
+## RTX 5070 CUDA Benchmarks (v0.3.1)
+
+v0.3.1 fixes `robot.py` on Windows (the Unix-only `resource` module is now optional, with a `GetProcessMemoryInfo` fallback for peak memory) and fixes PyTorch quaternion broadcasting so batched CUDA forward kinematics and IK run without tensor-size errors.
+
+Measured on an NVIDIA GeForce RTX 5070 (12 GB VRAM, Windows 11, PyTorch 2.11.0+cu128, CUDA 12.8, `float32`, `--device cuda`):
+
+| Preset & Topology | Joints | FK Time | Gravity Torque (all joints) | All-Limbs IK |
+| :--- | ---: | ---: | ---: | ---: |
+| `1m` (`tree`) | 1,048,576 | **8.12 ms** (129.19M j/s, 98× faster than CPU) | 0.73 ms | 23.07 ms/step, all 1,024 limbs (`4.707 m -> 2.995e-6 m`, 10 steps) |
+| `10m` (`tree`) | 10,485,760 | **228.67 ms** (45.86M j/s) | 13.88 ms | 311.56 ms/step, all 2,048 limbs (123× faster than CPU) |
+
+- Windows unit tests: 21/21 passed (4.75 s).
+- `small` CUDA `--verify`: all 5/5 checks passed.
+
 ## Math Overview
 
 - **SE(3) Forward Kinematics**: Each joint transform is represented as a unit quaternion and rotated link vector `(q_j, R(q_j)(0, 0, L_j))`. Exact world poses for every joint are computed in `O(log depth)` vectorized steps via an associative Hillis-Steele parallel prefix scan:

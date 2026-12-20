@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zeus-kinematics"
-version = "0.1.0"
+version = "0.2.0"
 description = "10M-joint (31M-DOF) 3D robot forward kinematics, inverse kinematics, and static gravity torque engine"
 readme = "README.md"
 license = { text = "MIT" }
@@ -18,4 +18,5 @@ cuda = ["torch>=2.0"]
 zeus = "robot:main"
 
 [tool.setuptools]
+packages = ["zeus_kinematics"]
 py-modules = ["robot"]

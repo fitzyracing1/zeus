@@ -82,3 +82,46 @@ python3 robot.py --preset 1m --device auto --benchmark
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Use as a Python Library
+
+```bash
+pip install git+https://github.com/fitzyracing1/zeus.git
+```
+
+```python
+import numpy as np
+from zeus_kinematics import Chain, Tree, solve_ik
+
+# Custom 7-DOF arm: link lengths (m), joint axes, asymmetric limits (rad)
+arm = Chain(
+    link_lengths=[0.33, 0.0, 0.316, 0.0, 0.384, 0.0, 0.107],
+    axes="zyzyzyz",
+    joint_limits=[(-2.9, 2.9), (-1.76, 1.76), (-2.9, 2.9), (-3.07, -0.07),
+                  (-2.9, 2.9), (-0.02, 3.75), (-2.9, 2.9)],
+    base_pos=[0, 0, 0],
+)
+fk = arm.forward_kinematics([0.1, -0.3, 0.2, -1.5, 0.1, 1.2, 0.4])
+print(fk.tip_positions, fk.positions.shape)          # FKResult
+
+ik = solve_ik(arm, target=[0.4, 0.2, 0.5], steps=300)
+print(ik.angles, ik.final_error, ik.converged, ik.max_limit_violation)  # IKResult
+print(arm.gravity_torques(ik.angles))                # N*m at every joint
+
+# 256-DOF continuum snake arm
+snake = Chain(np.full(256, 0.02), axes="xy" * 128, joint_limits=(-0.3, 0.25))
+
+# Batched 16-limb x 64-joint tree, one IK target per limb
+tree = Tree(np.full(64, 0.05), num_limbs=16, base_positions=np.zeros((16, 3)))
+res = tree.solve_ik(np.tile([1.0, 0.5, 2.0], (16, 1)))
+```
+
+Model: each joint is a 1-DOF revolute joint about an arbitrary local axis, followed by a
+rigid link of the given length along local +Z. `axes` accepts `"xyz"` strings, axis indices,
+or `(N, 3)` unit vectors (default: alternating X/Y, same as the CLI). `joint_limits` accepts a
+symmetric scalar, a `(lo, hi)` pair, or per-joint `(N, 2)` (per-limb `(B, N, 2)` for `Tree`).
+The CLI (`zeus ...` / `python3 robot.py ...`) is unchanged.
+
+```bash
+python3 -m unittest discover -s tests -v   # library API tests
+```

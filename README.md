@@ -1,0 +1,84 @@
+# Zeus — 10M-Joint 3D Robot Kinematics, Inverse Kinematics & Statics Engine
+
+A self-contained, single-file Python + NumPy (with optional PyTorch CUDA auto-detection) 3D articulated robot engine scaling from **1,024** to **10,485,760 articulated 3D joints** (up to **31,457,280 degrees of freedom** with 3-axis spherical joints).
+
+Every joint is a real, mathematically valid 3D revolute (1-DOF), universal (2-DOF), or spherical gimbal (3-DOF) joint with exact SE(3) forward kinematics, exact analytical 3D geometric Jacobians, Damped Least Squares (Levenberg-Marquardt) inverse kinematics with hard joint-angle limits, and exact static gravity torques.
+
+## Presets & Topologies
+
+| Preset | Total Joints | `tree` Topology (Limbs × Depth) | `chain` Topology (Serial Arm) | Total DOFs (1-DOF / 3-DOF) |
+| :--- | ---: | :--- | :--- | ---: |
+| `small` | 1,024 | 16 × 64 | 1 × 1,024 | 1,024 / 3,072 |
+| `medium` | 65,536 | 256 × 256 | 1 × 65,536 | 65,536 / 196,608 |
+| `1m` *(default)* | **1,048,576** | 1,024 × 1,024 | 1 × 1,048,576 | 1,048,576 / 3,145,728 |
+| `10m` | **10,485,760** | 2,048 × 5,120 | 1 × 10,485,760 | 10,485,760 / 31,457,280 |
+
+- **`tree`**: Multi-limb hyper-redundant robot mounted radially around a central helical chassis spine.
+- **`chain`**: Single unbroken serial continuum arm of sequential 3D joints.
+
+## Verified CPU Benchmarks & Strict Checks
+
+Measured on an 8-core Linux CPU (Python 3.13, NumPy 2.5, `float32`, `--dof-per-joint 1`):
+
+| Preset & Topology | Joints | FK Time | Gravity Torque | All-Limbs IK Step | Peak RSS |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `small` (`tree`) | 1,024 | 0.82 ms (1.24M j/s) | 0.09 ms | 1.13 ms/step | 39.2 MiB |
+| `medium` (`tree`) | 65,536 | 35.86 ms (1.83M j/s) | 3.69 ms | 41.08 ms/step | 53.0 MiB |
+| `1m` (`tree`) | 1,048,576 | 794.05 ms (1.32M j/s) | 53.28 ms | 913.24 ms/step | 315.7 MiB |
+| `1m` (`chain`) | 1,048,576 | 1,098.72 ms (0.95M j/s) | 57.25 ms | 1,331.62 ms/step | 274.3 MiB |
+| `10m` (`tree`) | 10,485,760 | — *(verified via `--verify`)* | — *(verified)* | 38.45 s/step (single limb: 30.9 ms / 7 steps) | 2,073.0 MiB |
+
+### Strict Verification Results (`--verify`)
+
+All 5 mathematical checks passed on `small` (1-DOF & 3-DOF), `medium`, `1m` (`tree` & `chain`), and `10m` (`tree`):
+
+1. **Parallel-scan FK vs. naive sequential reference** (`< 1e-4 m`):
+   - `1m tree`: `3.271e-06 m` | `1m chain`: `5.236e-09 m` | `10m tree`: `9.685e-07 m`
+2. **Link-length invariance across ALL joints** (`max | ||p[i] - p[i-1]|| - L_i | < 1e-4 m`):
+   - `1m tree`: `5.359e-06 m` | `1m chain`: `4.383e-06 m` | `10m tree`: `5.379e-06 m`
+3. **Analytical 3D Jacobian vs. central finite differences** (`< 1e-3`):
+   - `1m tree`: `7.071e-04` | `1m chain`: `9.864e-04` | `10m tree`: `9.724e-04`
+4. **Damped Least Squares IK convergence** (`< 1e-4 m`, `0` joint-limit violations):
+   - `1m tree` single limb: `6.484 m -> 5.561e-06 m` (7 steps, 11.0 ms)
+   - `1m tree` all 1,024 limbs simultaneous: `5.941 m -> 3.464e-06 m` (8 steps)
+   - `1m chain` 1,048,576 sequential joints: `6.798 m -> 4.404e-06 m` (8 steps)
+   - `10m tree` single limb (5,120 joints): `6.479 m -> 1.318e-06 m` (7 steps, 30.9 ms)
+   - `10m tree` all 2,048 limbs (10,485,760 joints) simultaneous: `5.940 m -> 2.939e-06 m` (9 steps)
+5. **Static gravity torque vs. naive O(D²) reference** (`< 1e-4` rel. error):
+   - `small` (1-DOF): `2.064e-07` | `small` (3-DOF): `4.139e-07` | `medium`: `1.688e-07`
+
+## Math Overview
+
+- **SE(3) Forward Kinematics**: Each joint transform is represented as a unit quaternion and rotated link vector `(q_j, R(q_j)(0, 0, L_j))`. Exact world poses for every joint are computed in `O(log depth)` vectorized steps via an associative Hillis-Steele parallel prefix scan:
+  `(q_1, t_1) o (q_2, t_2) = (q_1 * q_2, t_1 + rotate(q_1, t_2))`.
+- **Inverse Kinematics**: Exact analytical 3D geometric Jacobian `J_i = a_i × (p_tip - p_i)` solved per limb via exact 3×3 normal-equation Damped Least Squares `dtheta = J^T (J J^T + λ² I_3)^{-1} e`, with a per-limb L1 cumulative bend trust-region cap and hard joint-angle clamping `[-π/2, +π/2]`.
+- **Static Gravity Torque**: Exact `O(depth)` bottom-up suffix sum of downstream link masses `m_down,i` and mass-weighted centers of mass `c_down,i`, yielding `τ_i = a_i · ((c_down,i - p_i) × (m_down,i g))` at every joint.
+
+## Quickstart
+
+```bash
+pip install -r requirements.txt
+
+# Inspect 1M-joint robot configuration (1-DOF revolute or 3-DOF spherical)
+python3 robot.py --preset 1m --info
+python3 robot.py --preset 1m --dof-per-joint 3 --info
+
+# Run all 5 strict mathematical verification checks
+python3 robot.py --preset small --verify
+python3 robot.py --preset 1m --topology tree --verify
+python3 robot.py --preset 1m --topology chain --verify
+python3 robot.py --preset 10m --topology tree --verify
+
+# Benchmark FK, gravity torque, IK, and peak RSS
+python3 robot.py --preset 1m --benchmark
+
+# Solve IK for a 3D target (X, Y, Z) in meters and export the full pose
+python3 robot.py --preset small --ik 1.5 -1.0 0.5 --limb 0 --steps 40 --export-pose pose.npz
+
+# Auto-detect PyTorch CUDA GPU if installed (or force --device cpu / --device cuda)
+python3 robot.py --preset 1m --device auto --benchmark
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

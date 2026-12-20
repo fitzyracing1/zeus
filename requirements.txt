@@ -1,0 +1,3 @@
+numpy>=1.24
+# Optional GPU acceleration (auto-detected via --device auto or forced with --device cuda):
+# torch>=2.0

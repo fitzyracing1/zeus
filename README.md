@@ -125,3 +125,57 @@ The CLI (`zeus ...` / `python3 robot.py ...`) is unchanged.
 ```bash
 python3 -m unittest discover -s tests -v   # library API tests
 ```
+
+## URDF Chains & 6-DOF Pose IK (v0.3.0)
+
+`load_urdf` reads a URDF file or XML string with the Python standard library (no extra dependencies) and
+extracts the chain from `base_link` to `tip_link`, including arbitrary joint `<origin xyz rpy>`, `<axis>`,
+`<limit>`, and `revolute`, `continuous`, `prismatic` and `fixed` joints.
+
+```python
+import numpy as np
+from zeus_kinematics import load_urdf, solve_pose_ik
+
+arm = load_urdf("panda.urdf", base_link="panda_link0", tip_link="panda_link8")
+print(arm.joint_names, arm.dof)
+
+q = arm.random_config()
+fk = arm.forward_kinematics(q)          # single (N,) or batched (B, N)
+print(fk.tip_position, fk.tip_quaternion)   # quaternion is (w, x, y, z)
+
+J = arm.jacobian(q)                     # exact 6xN geometric Jacobian [J_pos; J_rot]
+
+# 6-DOF pose IK: match position AND orientation (damped least squares, hard joint limits)
+res = solve_pose_ik(arm, target_pos=[0.4, 0.1, 0.5], target_quat=[0, 1, 0, 0])
+print(res.angles, res.position_error, res.orientation_error, res.converged)
+
+# Batched multi-target pose IK: (B, 3) positions and (B, 4) quaternions
+batch = solve_pose_ik(arm, np.tile([0.4, 0.1, 0.5], (16, 1)), np.tile([0, 1, 0, 0], (16, 1)))
+```
+
+`Chain.solve_pose_ik(target_pos, target_quat)` provides the same 6-DOF pose IK for the built-in link-length `Chain`.
+
+## MoveIt 2 Bridge (`srv_kinematics_plugin`)
+
+`zeus-moveit2-bridge` runs a ROS 2 `moveit_msgs/srv/GetPositionIK` service that MoveIt 2's
+`srv_kinematics_plugin` can call, solving each request with Zeus 6-DOF pose IK. `rclpy` and `moveit_msgs`
+are only imported when the node starts, so `zeus_kinematics` still only requires NumPy.
+
+```bash
+source /opt/ros/<distro>/setup.bash
+zeus-moveit2-bridge --urdf /path/to/robot.urdf --base-link panda_link0 --tip-link panda_link8 --service-name zeus_ik
+```
+
+Point the planning group at the service plugin in the robot's `kinematics.yaml`:
+
+```yaml
+panda_arm:
+  kinematics_solver: srv_kinematics_plugin/SrvKinematicsPlugin
+  kinematics_solver_service_name: zeus_ik
+  kinematics_solver_timeout: 0.5
+```
+
+The request pose is interpreted in the `base_link` frame. A reachable pose returns
+`error_code.val = 1` (`SUCCESS`) with the solved `solution.joint_state`; an unreachable pose returns
+`-31` (`NO_IK_SOLUTION`). The request handling (`MoveIt2IKHandler.handle_request`) is pure Python and is
+unit-tested without ROS 2 in `tests/test_urdf_moveit2.py`.

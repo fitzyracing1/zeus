@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<robot name="rp_arm">
+  <link name="base"/><link name="l1"/><link name="l2"/><link name="l3"/><link name="l4"/><link name="l5"/><link name="tool"/>
+  <joint name="lift" type="prismatic"><parent link="base"/><child link="l1"/><origin xyz="0.05 0 0.1" rpy="0 0 0.3"/><axis xyz="0 0 1"/><limit lower="0" upper="0.6" effort="100" velocity="1"/></joint>
+  <joint name="yaw" type="continuous"><parent link="l1"/><child link="l2"/><origin xyz="0 0 0.2" rpy="0 0 0"/><axis xyz="0 0 1"/></joint>
+  <joint name="slide" type="prismatic"><parent link="l2"/><child link="l3"/><origin xyz="0.1 0 0" rpy="0 1.57079632679 0"/><axis xyz="0.3 0 1"/><limit lower="0" upper="0.5" effort="100" velocity="1"/></joint>
+  <joint name="pitch" type="revolute"><parent link="l3"/><child link="l4"/><origin xyz="0 0.05 0" rpy="0.2 -0.4 0.1"/><axis xyz="0 1 0"/><limit lower="-2.0" upper="1.2" effort="10" velocity="1"/></joint>
+  <joint name="roll" type="revolute"><parent link="l4"/><child link="l5"/><origin xyz="0.3 0 0.02" rpy="0 0.5 0"/><axis xyz="1 0 0"/><limit lower="-3.0" upper="3.0" effort="10" velocity="1"/></joint>
+  <joint name="wrist" type="revolute"><parent link="l5"/><child link="tool"/><origin xyz="0.1 0 0" rpy="0 0 0.7"/><axis xyz="0 1 1"/><limit lower="-1.5" upper="1.5" effort="10" velocity="1"/></joint>
+</robot>

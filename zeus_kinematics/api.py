@@ -401,6 +401,11 @@ class Chain(_Robot):
         super().__init__(L, axes, masses, joint_limits, base_pos, device, dtype)
 
 
+    def solve_pose_ik(self, target_pos: Any, target_quat: Any, q0: Any = None, **kw: Any) -> Any:
+        """6-DOF pose IK (position + (w, x, y, z) quaternion orientation) for a single Chain."""
+        from .urdf import solve_pose_ik as _solve_pose_ik
+        return _solve_pose_ik(self, target_pos, target_quat, q0=q0, **kw)
+
 class Tree(_Robot):
     """Batched multi-limb robot: ``[num_limbs, depth]`` independent serial limbs."""
 
@@ -442,3 +447,4 @@ def solve_ik(robot: Any, target: Any, angles: Any = None, **kw: Any) -> IKResult
 
 def gravity_torques(robot: Any, angles: Any = None) -> np.ndarray:
     return _coerce(robot).gravity_torques(angles)
+
